@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="480" height="320" viewBox="0 0 480 320" role="img" aria-label="演示猫咪插画">
+ <rect width="480" height="320" fill="#eef0f5"/><ellipse cx="240" cy="275" rx="115" ry="12" fill="#243a3215"/>
+ <path d="M155 163 L154 66 L213 112 L268 112 L325 66 L326 163 Z" fill="#8b96a2"/>
+ <ellipse cx="240" cy="181" rx="94" ry="92" fill="#8b96a2"/><ellipse cx="240" cy="210" rx="59" ry="50" fill="#dce2e8"/>
+ <path d="M182 173 Q196 162 209 173 M270 173 Q284 162 297 173" fill="none" stroke="#243a32" stroke-width="7" stroke-linecap="round"/>
+ <path d="M231 195 L249 195 L240 204 Z" fill="#a9706a"/><path d="M240 204 Q225 219 217 211 M240 204 Q255 219 263 211" fill="none" stroke="#243a32" stroke-width="3"/>
+ <g stroke="#243a32" stroke-width="3" opacity=".5"><path d="M183 202 L129 190 M181 213 L124 214 M297 202 L351 190 M299 213 L356 214"/></g>
+ </svg>
