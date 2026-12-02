@@ -1,6 +1,6 @@
 # 本地验收记录
 
-验证日期：2026-12-02。环境为 Windows x64、Python 3.12、CPU；公开仓库的 CI 配置覆盖 Python 3.11 和 3.12。
+验证日期：2026-12-02。环境为 Windows x64、Python 3.12、CPU；随源码提供的 CI 配置覆盖 Python 3.11 和 3.12，需上传后由 GitHub Actions 执行。
 
 ## 自动化检查
 

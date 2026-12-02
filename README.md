@@ -33,6 +33,8 @@
 
 先安装 Git 和上述 Python 版本，然后克隆仓库：
 
+当前尚未上传源码时，可先解压本地交付包 `maoyu-source.zip`，进入其中的 `maoyu` 目录，直接执行下面对应系统的环境安装与启动命令。
+
 ```bash
 git clone https://github.com/orhanyao/maoyu.git
 cd maoyu
