@@ -291,3 +291,69 @@ def test_cross_origin_writes_are_blocked_but_same_origin_works(client):
     assert client.get("/api/cats").json() == []
     accepted = client.post("/api/cats", json={"name": "本地写入"}, headers={"Origin": "http://testserver"})
     assert accepted.status_code == 201
+
+
+def test_dashboard_community_grid_stats_and_report(client):
+    c1 = new_cat(client, name="梧桐一号", community="梧桐社区", neutered=True)
+    c2 = new_cat(client, name="梧桐二号", community="梧桐社区", neutered=False, health="urgent")
+    c3 = new_cat(client, name="银杏一号", community="银杏社区", neutered=False)
+    client.post("/api/sightings", json=sighting(c1["id"]))
+    client.post("/api/sightings", json=sighting(c2["id"]))
+    client.post("/api/sightings", json=sighting(c3["id"]))
+
+    stats = client.get("/api/dashboard").json()["community_stats"]
+    assert [row["community"] for row in stats] == ["梧桐社区", "银杏社区"]
+    wutong, yinxing = stats
+    assert wutong == {
+        "community": "梧桐社区",
+        "total": 2,
+        "neutered": 1,
+        "unneutered": 1,
+        "neuter_rate": 50.0,
+        "urgent": 1,
+        "sightings": 2,
+    }
+    assert yinxing == {
+        "community": "银杏社区",
+        "total": 1,
+        "neutered": 0,
+        "unneutered": 1,
+        "neuter_rate": 0.0,
+        "urgent": 0,
+        "sightings": 1,
+    }
+    report_text = client.get("/api/report").text
+    assert "## 社区网格统计" in report_text
+    assert "| 梧桐社区 | 2 | 1 | 50.0% | 1 | 2 |" in report_text
+    assert "| 银杏社区 | 1 | 0 | 0.0% | 0 | 1 |" in report_text
+
+
+def test_feature_version_isolation_ignores_other_mode_photos(client):
+    from app.db import connect
+
+    cat = new_cat(client, name="模式隔离猫")
+    with connect(client.app.state.db_path) as conn:
+        conn.execute(
+            "INSERT INTO photos(cat_id,image_url,features,feature_version) VALUES(?,?,?,?)",
+            (cat["id"], "/static/cat-1.svg", "[1.0, 0.0]", "yolo11n-densenet121-imagenet-v1"),
+        )
+    detail = client.get(f"/api/cats/{cat['id']}").json()
+    assert len(detail["photos"]) == 1
+    assert detail["photos"][0]["feature_version"] == "yolo11n-densenet121-imagenet-v1"
+
+    result = client.post("/api/recognize", files={"file": ("query.png", pattern_png(), "image/png")})
+    assert result.status_code == 200
+    assert result.json()["results"][0]["reason"] == "empty_gallery"
+    assert result.json()["results"][0]["suggested_cat_id"] is None
+
+
+def test_missing_cat_7day_alert_skips_adopted_cats(client):
+    active_cat = new_cat(client, name="久未现身猫", adoption_status="available")
+    adopted_cat = new_cat(client, name="已被领养猫", adoption_status="adopted")
+    old_time = (datetime.now(timezone.utc) - timedelta(days=9)).isoformat()
+    client.post("/api/sightings", json=sighting(active_cat["id"], observed_at=old_time))
+    client.post("/api/sightings", json=sighting(adopted_cat["id"], observed_at=old_time))
+
+    alerts = client.get("/api/dashboard").json()["alerts"]
+    missing_ids = [a["cat_id"] for a in alerts if a["type"] == "missing"]
+    assert missing_ids == [active_cat["id"]]

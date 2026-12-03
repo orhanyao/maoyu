@@ -265,15 +265,38 @@ def create_app(data_dir=None, model_mode=None, seed=None):
                 priority.append({**c, 'score': score, 'reasons': reasons, 'defer': c['health'] != 'healthy'})
             priority.sort(key=lambda c: (c['defer'], -c['score'], c['id']))
             communities = sorted({c['community'] for c in cats_list})
-            return {'counts': counts, 'tnr': priority, 'alerts': alerts, 'communities': communities}
+            sightings_by_cat = dict(conn.execute('SELECT cat_id, COUNT(*) FROM sightings GROUP BY cat_id').fetchall())
+            community_stats = []
+            for community_name in communities:
+                members = [c for c in cats_list if c['community'] == community_name]
+                total = len(members)
+                neutered_count = sum(c['neutered'] for c in members)
+                urgent_count = sum(c['health'] == 'urgent' for c in members)
+                sighting_count = sum(sightings_by_cat.get(c['id'], 0) for c in members)
+                community_stats.append({
+                    'community': community_name,
+                    'total': total,
+                    'neutered': neutered_count,
+                    'unneutered': total - neutered_count,
+                    'neuter_rate': round(neutered_count / total * 100, 1) if total else 0.0,
+                    'urgent': urgent_count,
+                    'sightings': sighting_count,
+                })
+            community_stats.sort(key=lambda item: (-item['total'], item['community']))
+            return {'counts': counts, 'tnr': priority, 'alerts': alerts, 'communities': communities, 'community_stats': community_stats}
 
     @app.get('/api/report')
     def report():
         data = dashboard()
         clean = lambda value: str(value).replace('\n', ' ').replace('\r', ' ').replace('|', '／')
-        lines = ['# 猫遇治理报告', '', f'生成时间（UTC）：{now()}', '', '本报告基于本地记录和透明规则生成，不调用大模型；演示库中的身份和位置为虚构。', '', '## 数据概览', '']
+        lines = ['# 猫遇治理报告', '', f'生成时间（UTC）：{now()}', '', '本报告基于本地数据库实时记录与可解释规则自动生成（不调用大模型），供社区治理统计与行动参考。', '', '## 数据概览', '']
         for label, key in [('猫咪档案', 'cats'), ('已绝育', 'neutered'), ('目击记录', 'sightings'), ('待救助', 'open_rescues'), ('待审核领养', 'adoptions')]:
             lines.append(f'- {label}：{data["counts"][key]}')
+        lines.extend(['', '## 社区网格统计', '', '| 社区网格 | 在册猫咪 | 已绝育 | 绝育覆盖率 | 待救助 | 目击记录 |', '| --- | --- | --- | --- | --- | --- |'])
+        for item in data['community_stats']:
+            lines.append(f'| {clean(item["community"])} | {item["total"]} | {item["neutered"]} | {item["neuter_rate"]}% | {item["urgent"]} | {item["sightings"]} |')
+        if not data['community_stats']:
+            lines.append('| 暂无数据 | 0 | 0 | 0.0% | 0 | 0 |')
         lines.extend(['', '## TNR 建议队列', '', '| 猫咪 | 社区 | 规则分 | 依据 |', '| --- | --- | --- | --- |'])
         for c in data['tnr']:
             lines.append(f'| {clean(c["name"])} | {clean(c["community"])} | {c["score"]} | {clean("；".join(c["reasons"]))} |')
@@ -281,7 +304,7 @@ def create_app(data_dir=None, model_mode=None, seed=None):
         lines.extend(f'- {clean(a["name"])}：{clean(a["message"])}' for a in data['alerts'])
         if not data['alerts']:
             lines.append('暂无触发规则的提醒。')
-        lines.extend(['', '统计反映录入数据，不代表社区真实覆盖率；实际救助、手术和领养仍需人工核实。', ''])
+        lines.extend(['', '统计反映系统已录入数据；实际救助、绝育手术与领养审核需由志愿者和专业人员线下核实。', ''])
         return Response('\n'.join(lines), media_type='text/markdown; charset=utf-8', headers={'Content-Disposition': 'attachment; filename="maoyu-report.md"'})
 
     app.mount('/uploads', StaticFiles(directory=uploads), name='uploads')

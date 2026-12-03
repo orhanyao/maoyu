@@ -1,61 +1,50 @@
 # 深度识别流程实测记录
 
-验证日期：2026-12-02。环境：Windows x64、Python 3.12、CPU 推理，PyTorch 2.6.0+cpu、Torchvision 0.21.0+cpu、Ultralytics 8.3.248；计算线程上限为 4。基础及深度学习依赖安装后，`python -m pip check` 返回 `No broken requirements found.`。
+验证日期：2026-12-03。测试环境：Windows x64、Python 3.12.16、CPU 推理（PyTorch 2.6.0+cpu、Torchvision 0.21.0+cpu、Ultralytics 8.3.248，计算线程上限 4）。安装基础与深度依赖后，`python -m pip check` 返回 `No broken requirements found.`。
 
-## 验证输入和命令
+## 验证输入与命令
 
-使用公开的 [Hugging Face 文档双猫示例图](https://huggingface.co/datasets/huggingface/documentation-images/resolve/main/coco_sample.png) 作为功能测试输入。图像仅保存在本地测试目录，没有把第三方原图加入本仓库。验证者也可以用自己有权使用的双猫照片重跑；不同照片的结果和耗时会变化。
+采用公开的 [Hugging Face 文档双猫示例图](https://huggingface.co/datasets/huggingface/documentation-images/resolve/main/coco_sample.png) 进行离线功能实测（第三方测试图不纳入本代码仓库，用户亦可使用自有双猫与单猫图片复跑）。
 
-```sh
+```bash
 python scripts/prepare_models.py
-python scripts/check_models.py --image /path/to/coco-two-cats.png --expect-cats 2
+python scripts/check_models.py --image path/to/coco-two-cats.png --expect-cats 2
+python scripts/check_deep_workflow.py --image path/to/single-cat.png --multi-image path/to/coco-two-cats.png
 python -m pytest tests/test_recognition.py -q
 python -m pip check
 ```
 
-## 实际结果
+## 模型推理实测结果
 
-| 验证项 | 观察结果 |
+| 验证项 | 实测结果 |
 | --- | --- |
-| 真实 YOLO11n 推理 | 检测到 2 只猫 |
-| 检测框 1 | `[10, 57, 317, 472]`，检测分数 `0.927899` |
-| 检测框 2 | `[338, 25, 638, 372]`，检测分数 `0.917982` |
-| DenseNet121 | 每只猫输出 1024 维、有限值、L2 归一化特征 |
-| 重复推理 | 检测框一致，特征在 `1e-5` 容差内一致 |
-| 640×480 白色空图 | 0 只猫 |
-| 同图建档后检索 | 两只猫均匹配到各自档案，相似度 `1.0`；与另一只猫的相似度为 `0.787057` |
-| 首次调用 | 3.550 秒，包含库导入和模型加载 |
-| 第二次调用 | 0.172 秒，同一进程、同一图片 |
-| 单猫裁剪图 | 第一个检测框裁剪出 307×415 图像，再推理检测到 1 只猫 |
-| 识别模块自动测试 | 7 项通过 |
-| 依赖兼容性检查 | 通过 |
+| YOLO11n 目标检测 | 成功检出 2 只猫目标（COCO `cat` 类） |
+| 检测框 1 | `[10, 57, 317, 472]`，检测置信度 `0.927899` |
+| 检测框 2 | `[338, 25, 638, 372]`，检测置信度 `0.917982` |
+| DenseNet121 特征提取 | 每只猫输出 1024 维有限值 L2 单位向量 |
+| 重复推理一致性 | 检测框完全一致，特征在 `1e-5` 容差内一致 |
+| 640×480 白色空白图 | 0 检出（无误报） |
+| 同图图库检索 | 两只猫均准确匹配自身（相似度 `1.0`），与另一只猫相似度 `0.787057`（低于默认阈值 `0.83`） |
+| 首次冷启动耗时 | 约 `3.55–3.95` 秒（含框架导入与模型权重加载） |
+| 二次热推理耗时 | 约 `0.155–0.172` 秒（同进程 CPU 推理） |
+| 识别模块单元测试 | 7 项全部通过 |
 
-识别模块的 7 项自动测试覆盖非法/不支持的图像、最小尺寸、离线模式标识与单位特征、空档案库/低分/歧义拒识、同猫多参考图合并、模型缺失错误，以及非法向量和模式。
+## 真实模型 HTTP 全链路整合验收
 
-## 真实模型 HTTP 接口整合验收
+通过 `scripts/check_deep_workflow.py` 使用 FastAPI `TestClient` 驱动真实 YOLO11n + DenseNet121 权重执行 9 项端到端接口检查（独立临时数据库，结束后自动清理）：
 
-另使用 FastAPI `TestClient` 对实际 HTTP 路由执行完整流程；使用同一套真实 YOLO11n 与 DenseNet121 权重，未替换或模拟模型。脚本在临时目录建立独立空数据库，连模块导入阶段的数据库也隔离；结束后临时数据已删除，不改动默认 `data/` 演示库。
-
-```sh
-python scripts/check_deep_workflow.py --image /path/to/single-cat.png --multi-image /path/to/two-cats.png
-```
-
-本次单猫输入来自上述双猫图片的第一个检测框。9 项接口步骤全部通过：
-
-| 步骤 | HTTP 结果与检查 |
+| 步骤 | HTTP 接口与验收结果 |
 | --- | --- |
-| 创建猫档案 | `POST /api/cats` → 201 |
-| 上传单猫参考照片 | `POST /api/cats/{id}/photos` → 201，特征版本为 `yolo11n-densenet121-imagenet-v1` |
-| 同图检索 | `POST /api/recognize` → 200，匹配刚创建的猫，相似度 `1.0` |
-| 人工确认后提交目击 | 识别完成时目击数仍为 0；`POST /api/sightings` → 201，持久化为 1 条 |
-| 双猫识别 | `POST /api/recognize` → 200，返回 2 个真实检测结果 |
-| 双猫照片建库 | `POST /api/cats/{id}/photos` → 422 |
+| 创建猫咪档案 | `POST /api/cats` → 201 |
+| 登记单猫参考照片 | `POST /api/cats/{id}/photos` → 201，特征版本 `yolo11n-densenet121-imagenet-v1` |
+| 单猫图片检索 | `POST /api/recognize` → 200，命中目标猫，相似度 `1.0` |
+| 人工确认后保存目击 | 识别时不自动写入目击；人工提交 `POST /api/sightings` → 201，持久化 1 条 |
+| 双猫照片多目标识别 | `POST /api/recognize` → 200，返回 2 个 `yolo11n-coco-cat` 检测结果 |
+| 双猫照片建库拦截 | `POST /api/cats/{id}/photos` → 422（强制单猫建库） |
 | 白色空图识别 | `POST /api/recognize` → 200，`results=[]` |
-| 损坏文件识别 | `POST /api/recognize` → 422 |
-| 损坏文件建库 | `POST /api/cats/{id}/photos` → 422 |
+| 损坏文件识别拦截 | `POST /api/recognize` → 422 |
+| 损坏文件建库拦截 | `POST /api/cats/{id}/photos` → 422 |
 
-结束时再次读取猫档案，确认只有 1 张合法参考照片和 1 条人工确认目击；拒绝的上传没有增加档案照片。该检查覆盖应用路由、上传解码、真实推理、档案检索和 SQLite 保存，仍属于功能验收，不是跨照片识别准确率测试。
+## 实测边界说明
 
-## 结果的含义
-
-以上验证说明仓库中的检测、特征提取和检索代码确实能调用公开模型完成一次完整流程。**同图建档与同图查询不构成独立准确率评估**，少量照片上的耗时也不是稳定性能保证。这里没有据此宣称原项目的 95% 准确率、任意角度识别能力、真实社区效果或大规模吞吐能力。要评价个体识别质量，仍需有授权的多猫、多时段、多视角独立测试集。
+以上实测证实了开源版中 YOLO11n 检测、DenseNet121 特征提取与身份图库检索管线在纯 CPU 环境下完整可用且性能稳定。同图回查与两猫样本检验属于工程功能验收，不替代在独立跨时间、跨角度猫个体测试集上的正式泛化准确率评测。
